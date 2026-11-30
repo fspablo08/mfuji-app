@@ -168,17 +168,24 @@ VIEWS.cli=function(v){
 /* ===== A RECEBER ===== */
 var REC_SEL=0,REC_EDIT=0;
 VIEWS.rec=function(v){
-  var st={f:"Em aberto",q:""};
+  var st={f:"Em aberto",q:""},modo=store("recModo")==="plan"?"plan":"lista",draft={};
+  var FORMAS=["Boleto","Pix","Transferência","Dinheiro"],BANCOS=["Conta Azul","Bradesco","Sicredi","Banco do Brasil","Conecta"],CANAIS=["E-mail","WhatsApp","Correio","Em mãos"];
+  /* colunas da planilha = campos do formulário: campo, título, tipo, opções, texto da opção vazia */
+  var PCOL=[["nome","Cliente","text"],["doc","CNPJ/CPF","text"],["contato","Contato","text"],["tel","Telefone","text"],["email","E-mail","text"],["serv","Serviço realizado","text"],
+    ["vserv","Valor (R$)","num"],["iss","ISS e INSS?","sn"],["valor","Valor do boleto","calc"],["venc","Vencimento","date"],["nf","Nº da NF","text"],
+    ["forma","Forma de pagamento","sel",FORMAS],["banco","Banco","sel",BANCOS,"Não definido"],["cob","Cobrança enviada?","sn"],["canal","Enviada por","sel",CANAIS,"Não informado"],["pago","Paga?","sn"],["obs","Observações","text"]];
   var FIL=["Em aberto","Vencidos","Cobrança pendente","NF a emitir","Recebidos","Todos"];
   function pass(r){var s=recSt(r)[1];if(st.f==="Todos")return true;if(st.f==="Em aberto")return !r.pago;if(st.f==="Vencidos")return s==="Vencido";if(st.f==="Recebidos")return !!r.pago;return s===st.f}
   function aberto(){return RECEBER.filter(function(r){return !r.pago})}
   v.innerHTML='<div class="grid">'
   +'<div class="card c3 hero"><div class="ring" aria-hidden="true"></div><div class="hh"><span>Total a receber</span><button class="plus" type="button" data-rnew aria-label="Novo lançamento">+</button></div><div class="hv"><b class="num" id="rTot"></b>'+totOlho()+'</div><p class="hs" id="rTotS"></p><div class="ha"><button class="w" type="button" data-rnew style="white-space:nowrap">+ Novo</button></div></div>'
   +'<div class="card c9"><div class="ch"><h4>Clientes avulsos</h4><span class="sub">Serviços sem contrato, cobrados um a um</span></div><div class="kp" style="--n:4" id="rKp"></div></div>'
-  +'<div class="split c12"><div class="card"><div class="ch"><h4>Cobranças</h4><button class="cta" type="button" data-rnew>'+ic("plus",13)+'Novo lançamento</button></div>'
+  +'<div class="split c12" id="rSplit"><div class="card"><div class="ch"><h4>Cobranças</h4><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><div class="seg" role="group" aria-label="Visualização" id="rModo"><button type="button" data-rmodo="lista">Lista</button><button type="button" data-rmodo="plan">Planilha</button></div><button class="cta" type="button" data-rnew>'+ic("plus",13)+'Novo lançamento</button></div></div>'
    +'<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><div class="search" style="flex:1 1 220px">'+ic("search",14)+'<input id="rQ" placeholder="Cliente, CNPJ ou nota fiscal" aria-label="Buscar cobranças"></div></div>'
    +'<div class="filt" role="group" aria-label="Situação" id="rFil"></div>'
-   +'<div class="scroll-x"><table class="tb" id="rTb"><thead><tr><th>Cliente</th><th>Nota fiscal</th><th class="c">Cobrança enviada</th><th>Vencimento</th><th class="r">Valor</th><th class="c">Situação</th></tr></thead><tbody></tbody></table></div></div>'
+   +'<div class="scroll-x"><table class="tb" id="rTb"><thead><tr><th>Cliente</th><th>Nota fiscal</th><th class="c">Cobrança enviada</th><th>Vencimento</th><th class="r">Valor</th><th class="c">Situação</th></tr></thead><tbody></tbody></table>'
+   +'<table class="tb rpl" id="rPl" hidden><colgroup>'+PCOL.map(function(c){return '<col class="c-'+c[0]+'">'}).join("")+'<col class="c-st"><col class="c-ed"></colgroup><thead><tr>'+PCOL.map(function(c){return '<th'+(c[2]==="num"||c[2]==="calc"?' class="r"':c[2]==="sn"?' class="c"':'')+'>'+c[1]+'</th>'}).join("")+'<th>Situação</th><th></th></tr></thead><tbody></tbody><tfoot></tfoot></table></div>'
+   +'<p class="sub rpl-dica" id="rPlDica" hidden>Clique numa célula e digite: tudo é salvo sozinho. Enter desce para a linha de baixo, Tab vai para a próxima coluna. Para lançar, preencha a última linha (cliente e valor bastam).</p></div>'
    +'<div class="card" id="rDet"></div></div></div>'
   +'<div class="modal" id="rModal" hidden><div class="box" role="dialog" aria-modal="true" aria-labelledby="rmT"><h3 id="rmT">Novo lançamento a receber</h3>'
    +'<div class="sub" style="margin-bottom:-4px">Cliente avulso</div>'
@@ -214,7 +221,73 @@ VIEWS.rec=function(v){
     var L=RECEBER.filter(pass).filter(function(r){return !q||norm(r.nome+" "+r.doc+" "+r.nf+" "+r.serv).indexOf(q)>=0||(qd.length>=3&&(digits(r.doc)+" "+r.nf).indexOf(qd)>=0)}).sort(function(a,b){return a.venc<b.venc?-1:1});
     $("#rTb tbody").innerHTML=L.map(function(r){var s=recSt(r),late=s[1]==="Vencido"?diffDays(TD,r.venc):0;
       return '<tr class="cl'+(r.id===REC_SEL?' pick':'')+'" data-id="'+r.id+'"><td><b>'+r.nome+'</b><small>'+r.doc+'</small></td><td>'+(r.nf?'<b>NF '+r.nf+'</b><small>'+dmy(r.nfData)+'</small>':'<span class="mut">A emitir</span>')+'</td><td class="c"><label class="rck" title="'+(r.cob?'Cobrança enviada em '+dmy(r.cob)+(r.canal?' por '+r.canal:''):'Cobrança não enviada')+'"><input type="checkbox" data-tcob'+(r.cob?' checked':'')+' aria-label="Cobrança enviada"></label></td><td><b>'+dmy(r.venc)+'</b><small>'+(r.pago?'Pago em '+dmy(r.pago).slice(0,5):late?late+' dias de atraso':r.forma+(r.banco?' · '+r.banco:''))+'</small></td><td class="r num">'+brl(r.valor)+(r.iss?'<small>c/ ISS e INSS</small>':'')+'</td><td class="c"><label class="rck" title="'+(r.pago?'Paga em '+dmy(r.pago):'Não paga')+'"><input type="checkbox" data-tpago'+(r.pago?' checked':'')+' aria-label="Paga"></label></td></tr>'}).join("")||'<tr><td colspan="6" class="mut">'+(RECEBER.length?'Nenhuma cobrança neste filtro.':'Nenhuma cobrança lançada ainda. Clique em Novo lançamento.')+'</td></tr>';
+    if(modo==="plan"){var ae=document.activeElement;if(!(ae&&ae.closest&&ae.closest("#rPl"))){$("#rPl tbody").innerHTML=L.map(plRow).join("")+plNovo();plFoot()}}
+    modoUI();
   }
+  function plFmt(n){return (+n).toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2})}
+  /* aceita 1.200,50 · 1200,5 · 1200.50 · 1200 */
+  function plNum(t){t=String(t).replace(/[R$\s]/g,"");if(!t)return 0;if(t.indexOf(",")>=0)t=t.replace(/\./g,"").replace(",",".");else if(/\.\d{3}$/.test(t))t=t.replace(/\./g,"");var n=+t;return isFinite(n)?Math.round(n*100)/100:0}
+  /* aceita 15/11, 15/11/26, 15/11/2026 ou 15112026; devolve aaaa-mm-dd ou "" */
+  function plData(t){var m=String(t).trim().match(/^(\d{1,2})[\/.\-]?(\d{1,2})(?:[\/.\-]?(\d{2}|\d{4}))?$/);if(!m)return "";
+    var d=+m[1],mo=+m[2],y=m[3]?(m[3].length===2?2000+ +m[3]:+m[3]):TODAY.getFullYear(),x=new Date(y,mo-1,d);
+    return x.getMonth()===mo-1&&x.getDate()===d?ymd(x):""}
+  function vServ(r){return r.iss&&r.valorServ?r.valorServ:r.valor}
+  function cel(r,c,novo){
+    var k=c[0],v=k==="vserv"?(novo?r.vserv:vServ(r)):r[k],lab=' aria-label="'+c[1]+'" data-k="'+k+'"';
+    if(c[2]==="sn")return '<td class="pc'+(v?' sim':'')+'"><select'+lab+(v&&!novo&&k!=="iss"?' title="'+(k==="cob"?"Enviada":"Paga")+' em '+dmy(v)+'"':'')+'><option value="">Não</option><option value="1"'+(v?' selected':'')+'>Sim</option></select></td>';
+    if(c[2]==="sel")return '<td><select'+lab+'>'+(c[4]?'<option value="">'+c[4]+'</option>':'')+c[3].map(function(o){return '<option'+(o===v?' selected':'')+'>'+o+'</option>'}).join("")+'</select></td>';
+    if(c[2]==="num")return '<td><input class="r num" type="text" inputmode="decimal"'+lab+' value="'+(v===""||v==null?"":plFmt(v))+'" placeholder="0,00"></td>';
+    if(c[2]==="calc")return '<td class="pcalc r num" data-k="valor">'+(novo?'':plFmt(r.valor))+'</td>';
+    if(c[2]==="date")return '<td><input type="text" inputmode="numeric" maxlength="10"'+lab+' value="'+(v?dmy(v):"")+'" placeholder="dd/mm/aaaa"></td>';
+    var t=(v==="—"||(k==="serv"&&v==="Serviço avulso"))?"":v;
+    return '<td><input type="text"'+lab+' value="'+esc(t)+'"'+(novo&&k==="nome"?' placeholder="+ Novo lançamento"':k==="nf"?' placeholder="A emitir"':'')+'></td>'}
+  function edBtn(r){return '<button class="ghost ped" type="button" data-redit title="Abrir no formulário" aria-label="Editar lançamento de '+esc(r.nome)+'">'+ic("edit",13)+'</button>'}
+  function pst(r){var s=recSt(r);return '<span class="pill '+s[0]+'">'+s[1]+'</span>'}
+  function plRow(r){return '<tr data-id="'+r.id+'"'+(r.id===REC_SEL?' class="pick"':'')+'>'+PCOL.map(function(c){return cel(r,c)}).join("")+'<td class="pst">'+pst(r)+'</td><td>'+edBtn(r)+'</td></tr>'}
+  function plNovo(){var d={nome:"",doc:"",contato:"",tel:"",email:"",serv:"",vserv:"",iss:"",nf:"",venc:ymd(addDays(TODAY,10)),forma:"Boleto",banco:"",cob:"",canal:"",pago:"",obs:""};for(var k in draft)d[k]=draft[k];
+    return '<tr data-id="novo" class="pnovo">'+PCOL.map(function(c){return cel(d,c,true)}).join("")+'<td class="pst"><span class="mut">Cliente e valor</span></td><td></td></tr>'}
+  function plLista(){var ids={};$$("#rPl tbody tr").forEach(function(x){ids[x.dataset.id]=1});return RECEBER.filter(function(r){return ids[r.id]})}
+  function plFoot(){var L=plLista(),t=L.reduce(function(s,r){return s+(+r.valor||0)},0),i=PCOL.findIndex(function(c){return c[0]==="valor"});
+    $("#rPl tfoot").innerHTML='<tr><td class="mut">'+L.length+' lançamento'+(L.length===1?'':'s')+' na tela</td><td colspan="'+(i-1)+'"></td><td class="r num"><b>'+totVal(brl(t))+'</b></td><td colspan="'+(PCOL.length-i+1)+'"></td></tr>'}
+  function plMarca(tr){$$("#rPl tr.pick").forEach(function(x){if(x!==tr)x.classList.remove("pick")});tr.classList.add("pick")}
+  /* mostra na linha o que ficou gravado (Sim/Não, boleto, situação) */
+  function plSync(tr,r){
+    $$("td.pc",tr).forEach(function(td){var sel=$("select",td),on=!!r[sel.dataset.k];sel.value=on?"1":"";td.classList.toggle("sim",on)});
+    $('[data-k="canal"]',tr).value=r.canal||"";$("td.pcalc",tr).textContent=plFmt(r.valor);$('[data-k="vserv"]',tr).value=plFmt(vServ(r));
+    $(".pst",tr).innerHTML=pst(r)}
+  function plGrava(r,inp){var k=inp.dataset.k,val=inp.value.trim();
+    if(k==="venc"){val=plData(val);if(!val){toast("Data inválida. Use dd/mm/aaaa.");inp.value=dmy(r.venc);return}inp.value=dmy(val)}
+    if(k==="nome"&&!val){toast("O cliente não pode ficar vazio.");inp.value=r.nome;return}
+    if(k==="vserv"){val=plNum(val);if(!(val>0)){toast("Informe um valor maior que zero.");inp.value=plFmt(vServ(r));return}
+      if(r.iss){r.valorServ=val;r.valor=bolCalc(val)}else r.valor=val}
+    else if(k==="iss"){var base=vServ(r);if(val){r.iss=true;r.valorServ=base;r.valor=bolCalc(base)}else{r.valor=base;delete r.iss;delete r.valorServ}}
+    else if(k==="cob"){r.cob=val?(r.cob||TD):"";if(!val)r.canal=""}
+    else if(k==="pago")r.pago=val?(r.pago||TD):"";
+    else if(k==="nf"){if(val!==r.nf)r.nfData=val?TD:"";r.nf=val}
+    else if(k==="canal"){r.canal=val;if(val&&!r.cob)r.cob=TD}
+    else if(k==="doc"||k==="contato"||k==="tel"||k==="email")r[k]=val||"—";
+    else if(k==="serv")r.serv=val||"Serviço avulso";
+    else r[k]=val;
+    var tr=inp.closest("tr");REC_SEL=r.id;plMarca(tr);plSync(tr,r);kp();plFoot()}
+  function plRascunho(inp){var tr=inp.closest("tr");
+    var g=function(k){var i=$('[data-k="'+k+'"]',tr);return i.value.trim()};
+    if(inp.dataset.k==="canal"&&inp.value)$('[data-k="cob"]',tr).value="1";
+    if(inp.dataset.k==="cob"&&!inp.value)$('[data-k="canal"]',tr).value="";
+    PCOL.forEach(function(c){if(c[2]!=="calc")draft[c[0]]=g(c[0])});
+    if(inp.dataset.k==="venc"){var dv=plData(draft.venc);if(!dv&&draft.venc)toast("Data inválida. Use dd/mm/aaaa.");inp.value=dmy(dv||ymd(addDays(TODAY,10)))}
+    draft.venc=plData(g("venc"))||ymd(addDays(TODAY,10));
+    var vs=plNum(draft.vserv);if(vs>0)$('[data-k="vserv"]',tr).value=plFmt(vs);
+    $("td.pcalc",tr).textContent=vs>0?plFmt(draft.iss?bolCalc(vs):vs):"";
+    $$("td.pc",tr).forEach(function(td){td.classList.toggle("sim",!!$("select",td).value)});
+    if(!draft.nome||!(vs>0)){$(".pst",tr).innerHTML='<span class="mut">'+(!draft.nome?'Falta o cliente':'Falta o valor')+'</span>';return}
+    var d=draft,n={id:nid(RECEBER),nome:d.nome,doc:d.doc||"—",contato:d.contato||"—",tel:d.tel||"—",email:d.email||"—",serv:d.serv||"Serviço avulso",valor:d.iss?bolCalc(vs):vs,nf:d.nf,nfData:d.nf?TD:"",cob:d.cob||d.canal?TD:"",canal:d.canal,forma:d.forma||"Boleto",banco:d.banco,venc:d.venc,pago:d.pago?TD:"",hist:[],obs:d.obs};
+    if(d.iss){n.iss=true;n.valorServ=vs}
+    RECEBER.push(n);REC_SEL=n.id;draft={};
+    /* a linha vira o lançamento ali mesmo (o foco continua onde está) e uma linha em branco aparece embaixo */
+    tr.dataset.id=n.id;tr.className="";plMarca(tr);plSync(tr,n);tr.lastElementChild.innerHTML=edBtn(n);$('[data-k="nome"]',tr).removeAttribute("placeholder");
+    tr.insertAdjacentHTML("afterend",plNovo());kp();plFoot();toast("Lançamento de "+brl(n.valor)+" para "+n.nome+" salvo.")}
+  function modoUI(){var p=modo==="plan";$$("#rModo button").forEach(function(b){b.setAttribute("aria-pressed",b.dataset.rmodo===modo)});
+    $("#rTb").hidden=p;$("#rPl").hidden=!p;$("#rPlDica").hidden=!p;$("#rDet").hidden=p;$("#rSplit").classList.toggle("rplan",p)}
   function det(){
     var r=RECEBER.find(function(x){return x.id===REC_SEL});if(!r){$("#rDet").innerHTML='<p class="mut">'+(RECEBER.length?'Selecione uma cobrança.':'As cobranças lançadas aparecem aqui com o histórico: nota fiscal, envio da cobrança e pagamento.')+'</p>';return}
     var s=recSt(r),late=s[1]==="Vencido"?diffDays(TD,r.venc):0;
@@ -247,7 +320,19 @@ VIEWS.rec=function(v){
   });
   v.addEventListener("input",function(e){if(e.target.id==="rVal"||e.target.id==="rIss")bolUI()});
   v.addEventListener("change",function(e){if(e.target.id==="rIss")bolUI()});
+  v.addEventListener("change",function(e){var inp=e.target.closest("#rPl [data-k]");if(!inp)return;var tr=inp.closest("tr");
+    if(tr.dataset.id==="novo"){plRascunho(inp);return}
+    var r=RECEBER.find(function(x){return x.id===+tr.dataset.id});if(r)plGrava(r,inp)});
+  /* teclado de planilha: Enter (ou seta nos textos) desce/sobe na mesma coluna */
+  v.addEventListener("keydown",function(e){var inp=e.target.closest("#rPl [data-k]");if(!inp)return;
+    var up=e.key==="ArrowUp"||(e.key==="Enter"&&e.shiftKey),down=e.key==="ArrowDown"||(e.key==="Enter"&&!e.shiftKey);
+    if(!up&&!down)return;if(inp.tagName==="SELECT"&&e.key!=="Enter")return;
+    e.preventDefault();var k=inp.dataset.k,tr=inp.closest("tr");inp.blur();
+    var alvo=up?tr.previousElementSibling:tr.nextElementSibling,x=alvo&&alvo.querySelector('[data-k="'+k+'"]');
+    if(x&&x.focus){x.focus();if(x.select)x.select()}});
   v.addEventListener("click",function(e){
+    var md=e.target.closest("[data-rmodo]");if(md){modo=md.dataset.rmodo;store("recModo",modo);table();det();return}
+    var pe=e.target.closest("#rPl [data-redit]");if(pe)REC_SEL=+pe.closest("tr").dataset.id;
     var tk=e.target.closest("[data-tcob],[data-tpago]");if(tk){var tr=RECEBER.find(function(y){return y.id===+tk.closest("tr").dataset.id});if(!tr)return;REC_SEL=tr.id;
       if(tk.hasAttribute("data-tcob")){tr.cob=tk.checked?TD:"";if(!tk.checked)tr.canal="";toast(tk.checked?"Cobrança marcada como enviada.":"Cobrança marcada como não enviada.")}
       else{tr.pago=tk.checked?TD:"";toast(tk.checked?"Marcada como paga.":"Marcada como não paga.")}
